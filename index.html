@@ -1,0 +1,1548 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sala de Voz Pro — Chat &amp; Transmissão 60/120 FPS</title>
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Fonte Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- PeerJS via CDN -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+          colors: {
+            discord: {
+              darkest: '#1e1f22',
+              sidebar: '#2b2d31',
+              bg: '#313338',
+              hover: '#3f4147',
+              border: '#232428',
+              text: '#dbdee1',
+              muted: '#949ba4',
+              blurple: '#5865f2',
+              blurpleHover: '#4752c4',
+              green: '#23a559',
+              red: '#da373c',
+              redHover: '#b92d31',
+              yellow: '#f0b232'
+            }
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', sans-serif;
+      background-color: #313338;
+      color: #dbdee1;
+      overflow: hidden;
+    }
+    ::-webkit-scrollbar { width: 7px; height: 7px; }
+    ::-webkit-scrollbar-track { background: #2b2d31; }
+    ::-webkit-scrollbar-thumb { background: #1a1b1e; border-radius: 4px; }
+    ::-webkit-scrollbar-thumb:hover { background: #111214; }
+    .speaking-ring {
+      box-shadow: 0 0 0 2.5px #23a559, 0 0 10px rgba(35, 165, 89, 0.7);
+    }
+    .pulse-dot {
+      animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.35; }
+    }
+    input[type="range"] {
+      accent-color: #5865f2;
+    }
+  </style>
+</head>
+<body class="h-screen w-screen flex flex-col bg-discord-bg text-discord-text select-none">
+
+  <!-- Toast Notifications -->
+  <div id="toast-container" class="fixed top-4 right-4 z-[60] flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- MODAL DE ENTRADA (INICIAL) -->
+  <div id="entry-modal" class="fixed inset-0 z-50 bg-discord-darkest/95 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-discord-sidebar border border-discord-border rounded-2xl w-full max-w-md p-6 shadow-2xl space-y-5">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-2xl bg-discord-blurple flex items-center justify-center shadow-lg">
+          <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 10l4.553-2.276A1 1 0 0121 8.618v6.764a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-lg font-extrabold text-white tracking-tight">Sala de Voz Pro</h1>
+          <p class="text-xs text-discord-muted">Chat de voz P2P &amp; Transmissão até 60/120 FPS</p>
+        </div>
+      </div>
+
+      <!-- Apelido e Cor do Avatar -->
+      <div class="space-y-3">
+        <div>
+          <label class="text-[11px] font-bold uppercase tracking-wider text-discord-muted block mb-1.5">Seu Apelido</label>
+          <div class="flex items-center gap-2.5">
+            <div id="entry-avatar-preview" class="w-10 h-10 rounded-full flex items-center justify-center text-white font-bold text-sm shrink-0 shadow" style="background:#5865f2">VC</div>
+            <input id="entry-name" type="text" maxlength="20" placeholder="Digite seu apelido..." class="flex-1 px-3 py-2.5 rounded-xl bg-discord-darkest text-sm text-white placeholder-discord-muted border border-transparent focus:border-discord-blurple focus:outline-none select-text">
+          </div>
+        </div>
+
+        <div>
+          <label class="text-[11px] font-bold uppercase tracking-wider text-discord-muted block mb-1.5">Cor do Avatar</label>
+          <div id="color-picker" class="flex items-center gap-2 flex-wrap">
+            <!-- Gerado via JS -->
+          </div>
+        </div>
+      </div>
+
+      <div class="border-t border-discord-border pt-4 space-y-3">
+        <button onclick="handleCreateNewRoom()" class="w-full py-2.5 rounded-xl bg-discord-blurple hover:bg-discord-blurpleHover text-white font-bold text-sm transition shadow-lg flex items-center justify-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+          Criar Nova Sala
+        </button>
+
+        <div class="flex items-center gap-2 text-[11px] text-discord-muted">
+          <div class="h-px flex-1 bg-discord-border"></div>
+          <span>OU ENTRE COM UM CÓDIGO</span>
+          <div class="h-px flex-1 bg-discord-border"></div>
+        </div>
+
+        <div class="flex gap-2">
+          <input id="entry-room-code" type="text" maxlength="24" placeholder="Código da sala (ex: sala-4821)" class="flex-1 px-3 py-2.5 rounded-xl bg-discord-darkest text-sm text-white placeholder-discord-muted border border-transparent focus:border-discord-green focus:outline-none select-text">
+          <button onclick="handleJoinExistingRoom()" class="px-4 py-2.5 rounded-xl bg-discord-green hover:brightness-110 text-white font-bold text-sm transition shrink-0">
+            Entrar
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LAYOUT PRINCIPAL -->
+  <div class="flex flex-1 min-h-0 overflow-hidden relative">
+
+    <!-- Overlay Mobile -->
+    <div id="mobile-overlay" class="fixed inset-0 bg-black/60 z-30 hidden md:hidden" onclick="toggleLeftSidebar(false)"></div>
+
+    <!-- COLUNA ESQUERDA: CANAIS & USUÁRIOS -->
+    <aside id="left-sidebar" class="fixed md:static inset-y-0 left-0 z-40 w-64 bg-discord-sidebar flex flex-col border-r border-discord-border transform -translate-x-full md:translate-x-0 transition-transform duration-200 shrink-0">
+      <!-- Cabeçalho da Sala -->
+      <div class="h-12 px-4 flex items-center justify-between border-b border-discord-border shadow-sm shrink-0">
+        <div class="min-w-0">
+          <p id="sidebar-room-title" class="font-bold text-white text-sm truncate">Sala de Voz Pro</p>
+          <p id="sidebar-room-role" class="text-[10px] text-discord-muted truncate">Desconectado</p>
+        </div>
+        <button onclick="copyInviteLink()" title="Copiar Link de Convite" class="p-1.5 rounded-lg bg-discord-blurple/20 text-discord-blurple hover:bg-discord-blurple hover:text-white transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/></svg>
+        </button>
+      </div>
+
+      <!-- Lista de Canais -->
+      <div class="flex-1 overflow-y-auto p-2.5 space-y-3">
+        <div class="flex items-center justify-between px-1.5">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-discord-muted">Canais de Voz</span>
+          <button onclick="openCreateChannelModal()" class="text-[11px] font-semibold text-discord-muted hover:text-white flex items-center gap-0.5 transition" title="Criar novo canal">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+            Criar Canal
+          </button>
+        </div>
+
+        <div id="channels-list" class="space-y-2">
+          <!-- Renderizado via JS -->
+        </div>
+      </div>
+
+      <!-- Barra de Status de Voz (estilo Discord acima do perfil) -->
+      <div id="voice-status-bar" class="hidden px-3 py-2 bg-[#232428] border-t border-discord-border flex items-center justify-between shrink-0">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-discord-green"></span>
+            <span class="text-xs font-bold text-discord-green truncate">Voz Conectada</span>
+          </div>
+          <p id="active-channel-sub" class="text-[11px] text-discord-muted truncate">Geral</p>
+        </div>
+        <button onclick="leaveRoom()" title="Desconectar da Sala" class="p-1.5 rounded-lg text-discord-muted hover:text-discord-red hover:bg-discord-hover transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1"/></svg>
+        </button>
+      </div>
+
+      <!-- Barra Inferior Fixa do Usuário -->
+      <div class="bg-discord-darkest p-2.5 border-t border-discord-border shrink-0 space-y-2">
+        <div class="flex items-center gap-2">
+          <div id="my-avatar-bottom" class="w-9 h-9 rounded-full flex items-center justify-center text-white font-bold text-xs shrink-0 transition-shadow">VC</div>
+          <div class="min-w-0 flex-1">
+            <p id="my-name-bottom" class="text-xs font-bold text-white truncate">Você</p>
+            <div class="flex items-center gap-1 text-[10px] text-discord-muted">
+              <span id="conn-dot" class="w-2 h-2 rounded-full bg-discord-muted"></span>
+              <span id="conn-label" class="truncate">Offline</span>
+            </div>
+          </div>
+          <div class="flex items-center gap-0.5">
+            <button id="btn-mic" onclick="toggleMute()" title="Mutar / Desmutar Microfone" class="p-1.5 rounded-lg hover:bg-discord-hover text-discord-text transition">
+              <svg id="icon-mic-on" class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 116 0v6a3 3 0 01-3 3z"/></svg>
+              <svg id="icon-mic-off" class="w-4 h-4 hidden text-discord-red" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15zM17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2"/></svg>
+            </button>
+            <button id="btn-deafen" onclick="toggleDeafen()" title="Ensurdecer Áudio" class="p-1.5 rounded-lg hover:bg-discord-hover text-discord-text transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/></svg>
+            </button>
+            <button onclick="openStreamSettingsModal()" title="Configurações de Transmissão ao Vivo" class="p-1.5 rounded-lg hover:bg-discord-hover text-discord-text transition">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <!-- Botão Principal Transmitir Tela -->
+        <button id="btn-screen" onclick="handleScreenButtonClick()" class="w-full py-2 rounded-xl bg-discord-green hover:brightness-110 text-white font-bold text-xs transition flex items-center justify-center gap-1.5 shadow">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+          <span id="label-screen">Transmitir Tela</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- ÁREA CENTRAL: PALCO DE TRANSMISSÃO -->
+    <main class="flex-1 flex flex-col min-w-0 bg-discord-bg">
+      <!-- Barra Superior -->
+      <header class="h-12 px-3 md:px-4 flex items-center justify-between border-b border-discord-border shadow-sm shrink-0 gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <button onclick="toggleLeftSidebar(true)" class="md:hidden p-1.5 rounded-lg text-discord-muted hover:text-white hover:bg-discord-hover">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16"/></svg>
+          </button>
+          <svg class="w-5 h-5 text-discord-muted shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/>
+          </svg>
+          <h2 id="header-channel-name" class="font-bold text-white text-sm md:text-base truncate">Geral</h2>
+          <span id="header-live-badge" class="hidden px-2 py-0.5 rounded bg-discord-red text-white text-[10px] font-extrabold uppercase tracking-wider shrink-0">AO VIVO</span>
+        </div>
+
+        <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <button onclick="copyInviteLink()" class="px-2.5 py-1.5 rounded-lg bg-discord-blurple hover:bg-discord-blurpleHover text-white text-xs font-semibold transition flex items-center gap-1.5">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"/></svg>
+            <span class="hidden sm:inline">Copiar Link de Convite</span>
+          </button>
+
+          <button onclick="downloadSourceHtml()" title="Baixar arquivo index.html para GitHub Pages" class="px-2.5 py-1.5 rounded-lg bg-discord-hover hover:brightness-110 text-discord-text hover:text-white text-xs font-medium transition hidden sm:flex items-center gap-1">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+            <span>Baixar Código</span>
+          </button>
+
+          <button onclick="toggleChatPanel()" title="Mostrar/Ocultar Chat" class="p-1.5 rounded-lg text-discord-muted hover:text-white hover:bg-discord-hover transition">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Conteúdo do Palco -->
+      <div class="flex-1 flex flex-col min-h-0 p-3 md:p-4 overflow-y-auto gap-3">
+
+        <!-- PALCO DE VÍDEO (Ativo quando há transmissão local ou remota) -->
+        <div id="screen-stage" class="hidden flex-1 flex flex-col min-h-[280px]">
+          <div id="video-wrapper" class="relative flex-1 bg-black rounded-2xl overflow-hidden flex items-center justify-center border border-discord-border shadow-2xl">
+            <video id="screen-video" autoplay playsinline class="w-full h-full object-contain"></video>
+
+            <!-- Barra Superior do Player -->
+            <div class="absolute top-3 left-3 right-3 flex items-start justify-between gap-2 pointer-events-none">
+              <div class="flex flex-col gap-1.5">
+                <div class="bg-black/75 backdrop-blur px-3 py-1 rounded-full flex items-center gap-2 w-fit">
+                  <span class="w-2 h-2 rounded-full bg-discord-red pulse-dot"></span>
+                  <span id="sharer-label" class="text-xs font-bold text-white">Transmitindo tela</span>
+                </div>
+
+                <!-- HUD DE TELEMETRIA EM TEMPO REAL -->
+                <div id="telemetry-hud" class="bg-black/80 backdrop-blur border border-white/10 rounded-xl px-3 py-2 text-[11px] font-mono text-discord-text space-y-0.5 w-fit">
+                  <div class="flex items-center gap-2">
+                    <span class="text-discord-muted">FPS:</span>
+                    <span id="stat-fps" class="font-bold text-discord-green">--</span>
+                    <span class="text-discord-muted">|</span>
+                    <span class="text-discord-muted">RES:</span>
+                    <span id="stat-res" class="font-bold text-white">--</span>
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="text-discord-muted">BITRATE:</span>
+                    <span id="stat-bitrate" class="font-bold text-discord-blurple">--</span>
+                    <span class="text-discord-muted">|</span>
+                    <span class="text-discord-muted">CODEC:</span>
+                    <span id="stat-codec" class="font-bold text-white">--</span>
+                    <span class="text-discord-muted">|</span>
+                    <span class="text-discord-muted">RTT:</span>
+                    <span id="stat-rtt" class="font-bold text-discord-yellow">--</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Seletor de Telas (quando há múltiplas transmissões) -->
+              <div id="screen-switcher" class="flex flex-wrap gap-1.5 pointer-events-auto justify-end"></div>
+            </div>
+
+            <!-- Controles Inferiores do Player -->
+            <div class="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5">
+                <button onclick="openStreamSettingsModal()" class="px-3 py-1.5 rounded-xl bg-black/75 hover:bg-discord-blurple backdrop-blur text-white text-xs font-semibold transition flex items-center gap-1.5">
+                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4"/></svg>
+                  <span class="hidden sm:inline">Ajustar Qualidade ao Vivo</span>
+                </button>
+                <button id="btn-toggle-stats" onclick="toggleTelemetryHud()" class="px-2.5 py-1.5 rounded-xl bg-discord-blurple/85 hover:bg-discord-blurple backdrop-blur text-white text-xs font-semibold transition">
+                  Stats
+                </button>
+              </div>
+
+              <div class="flex items-center gap-2 bg-black/75 backdrop-blur px-3 py-1.5 rounded-xl">
+                <svg class="w-4 h-4 text-discord-muted shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/></svg>
+                <input id="screen-volume" type="range" min="0" max="1" step="0.05" value="1" class="w-16 sm:w-20 cursor-pointer" title="Volume da transmissão">
+                <button onclick="togglePiP()" title="Picture-in-Picture" class="p-1 text-white/80 hover:text-white transition">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a2 2 0 012-2h12a2 2 0 012 2v14a2 2 0 01-2 2H6a2 2 0 01-2-2V5zm10 9h4v4h-4v-4z"/></svg>
+                </button>
+                <button onclick="toggleFullscreen()" title="Tela Cheia" class="p-1 text-white/80 hover:text-white transition">
+                  <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- GRADE DE PARTICIPANTES NO CANAL ATUAL -->
+        <div id="participants-section" class="flex-1 flex flex-col justify-center">
+          <div id="participants-grid" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            <!-- Cards gerados via JS -->
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- COLUNA DIREITA: CHAT DE TEXTO -->
+    <aside id="chat-sidebar" class="w-72 sm:w-80 bg-discord-sidebar border-l border-discord-border flex flex-col shrink-0 hidden lg:flex">
+      <div class="h-12 px-4 flex items-center justify-between border-b border-discord-border shrink-0">
+        <span class="font-bold text-white text-sm">Chat da Sala</span>
+        <span id="online-count-badge" class="px-2 py-0.5 rounded-full bg-discord-darkest text-[11px] font-semibold text-discord-muted">1 online</span>
+      </div>
+
+      <div id="chat-messages" class="flex-1 overflow-y-auto p-3 space-y-2.5 text-sm select-text">
+        <!-- Mensagens via JS -->
+      </div>
+
+      <form onsubmit="sendChatMessage(event)" class="p-3 border-t border-discord-border shrink-0">
+        <div class="flex items-center gap-2 bg-discord-darkest rounded-xl px-3 py-2">
+          <input id="chat-input" type="text" placeholder="Conversar no chat..." class="flex-1 bg-transparent text-sm text-white placeholder-discord-muted focus:outline-none select-text">
+          <button type="submit" class="text-discord-blurple hover:text-white transition" title="Enviar">
+            <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+          </button>
+        </div>
+      </form>
+    </aside>
+  </div>
+
+  <!-- MODAL: CONFIGURAÇÕES DO MOTOR DE TRANSMISSÃO PRO -->
+  <div id="stream-modal" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4" onclick="closeStreamSettingsModal()">
+    <div class="bg-discord-sidebar border border-discord-border rounded-2xl w-full max-w-lg p-5 shadow-2xl space-y-4 max-h-[92vh] overflow-y-auto" onclick="event.stopPropagation()">
+      <div class="flex items-center justify-between border-b border-discord-border pb-3">
+        <div>
+          <h3 class="text-base font-extrabold text-white">Motor de Transmissão Pro</h3>
+          <p class="text-xs text-discord-muted">Configure resolução, FPS, bitrate, codec e prioridade WebRTC</p>
+        </div>
+        <button onclick="closeStreamSettingsModal()" class="text-discord-muted hover:text-white text-lg px-1">✕</button>
+      </div>
+
+      <!-- Resolução -->
+      <div>
+        <label class="text-[11px] font-bold uppercase tracking-wider text-discord-muted block mb-1.5">Resolução</label>
+        <div class="grid grid-cols-4 gap-2" id="opt-resolution">
+          <button type="button" data-val="720" onclick="selectOpt('resolution', '720')" class="opt-btn py-2 rounded-xl text-xs font-bold border border-discord-border bg-discord-darkest hover:bg-discord-hover transition">720p</button>
+          <button type="button" data-val="1080" onclick="selectOpt('resolution', '1080')" class="opt-btn py-2 rounded-xl text-xs font-bold border border-discord-border bg-discord-darkest hover:bg-discord-hover transition">1080p</button>
+          <button type="button" data-val="1440" onclick="selectOpt('resolution', '1440')" class="opt-btn py-2 rounded-xl text-xs font-bold border border-discord-border bg-discord-darkest hover:bg-discord-hover transition">1440p</button>
+          <button type="button" data-val="native" onclick="selectOpt('resolution', 'native')" class="opt-btn py-2 rounded-xl text-xs font-bold border border-discord-border bg-discord-darkest hover:bg-discord-hover transition">Nativa</button>
+        </div>
+      </div>
+
+      <!-- Taxa de Quadros (FPS) -->
+      <div>
+        <label class="text-[11px] font-bold uppercase tracking-wider text-discord-muted block mb-1.5">Taxa de Quadros (FPS)</label>
+        <div class="grid grid-cols-4 gap-2" id="opt-fps">
+          <button type="button" data-val="15" onclick="selectOpt('fps', '15')" class="opt-btn py-2 rounded-xl text-xs font-bold border border-discord-border bg-discord-darkest hover:bg-discord-hover transition">15 FPS</button>
+          <button type="button" data-val="30" onclick="selectOpt('fps', '30')" class="opt-btn py-2 rounded-xl text-xs font-bold border border-discord-border bg-discord-darkest hover:bg-discord-hover transition">30 FPS</button>
+          <button type="button" data-val="60" onclick="selectOpt('fps', '60')" class="opt-btn py-2 rounded-xl text-xs font-bold border border-discord-border bg-discord-darkest hover:bg-discord-hover transition">60 FPS</button>
+          <button type="button" data-val="120" onclick="selectOpt('fps', '120')" class="opt-btn py-2 rounded-xl text-xs font-bold border border-discord-border bg-discord-darkest hover:bg-discord-hover transition">120 FPS*</button>
+        </div>
+      </div>
+
+      <!-- Bitrate Máximo -->
+      <div>
+        <div class="flex items-center justify-between mb-1.5">
+          <label class="text-[11px] font-bold uppercase tracking-wider text-discord-muted">Bitrate Máximo</label>
+          <span id="bitrate-label" class="text-xs font-bold text-discord-blurple">6 Mbps</span>
+        </div>
+        <div class="grid grid-cols-5 gap-1.5" id="opt-bitrate">
+          <button type="button" data-val="1.5" onclick="selectOpt('bitrate', '1.5')" class="opt-btn py-1.5 rounded-lg text-xs font-bold border border-discord-border bg-discord-darkest hover:bg-discord-hover transition">1.5M</button>
+          <button type="button" data-val="3" onclick="selectOpt('bitrate', '3')" class="opt-btn py-1.5 rounded-lg text-xs font-bold border border-discord-border bg-discord-darkest hover:bg-discord-hover transition">3M</button>
+          <button type="button" data-val="6" onclick="selectOpt('bitrate', '6')" class="opt-btn py-1.5 rounded-lg text-xs font-bold border border-discord-border bg-discord-darkest hover:bg-discord-hover transition">6M</button>
+          <button type="button" data-val="10" onclick="selectOpt('bitrate', '10')" class="opt-btn py-1.5 rounded-lg text-xs font-bold border border-discord-border bg-discord-darkest hover:bg-discord-hover transition">10M</button>
+          <button type="button" data-val="15" onclick="selectOpt('bitrate', '15')" class="opt-btn py-1.5 rounded-lg text-xs font-bold border border-discord-border bg-discord-darkest hover:bg-discord-hover transition">15M</button>
+        </div>
+      </div>
+
+      <!-- Codec Preferido & Modo do Motor -->
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div>
+          <label class="text-[11px] font-bold uppercase tracking-wider text-discord-muted block mb-1.5">Codec Preferido (GPU)</label>
+          <select id="opt-codec" class="w-full px-3 py-2 rounded-xl bg-discord-darkest text-xs font-semibold text-white border border-discord-border focus:border-discord-blurple focus:outline-none">
+            <option value="auto">Automático</option>
+            <option value="H264" selected>H.264 (GPU / Melhor FPS)</option>
+            <option value="VP9">VP9 (Alta Nitidez)</option>
+            <option value="VP8">VP8 (Compatibilidade)</option>
+            <option value="AV1">AV1 (Nova Geração)</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-[11px] font-bold uppercase tracking-wider text-discord-muted block mb-1.5">Modo do Motor WebRTC</label>
+          <select id="opt-mode" class="w-full px-3 py-2 rounded-xl bg-discord-darkest text-xs font-semibold text-white border border-discord-border focus:border-discord-blurple focus:outline-none">
+            <option value="motion" selected>Fluidez Máxima (Jogos/3D)</option>
+            <option value="detail">Nitidez de Texto (Telas/Código)</option>
+            <option value="balanced">Equilibrado</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Áudio do Sistema -->
+      <label class="flex items-center gap-2.5 p-3 rounded-xl bg-discord-darkest border border-discord-border cursor-pointer">
+        <input id="opt-audio" type="checkbox" checked class="w-4 h-4 rounded accent-discord-blurple">
+        <div>
+          <p class="text-xs font-bold text-white">Capturar Áudio do Sistema / Aba</p>
+          <p class="text-[11px] text-discord-muted">Som estéreo limpo (sem cancelamento de eco ou filtro de ruído)</p>
+        </div>
+      </label>
+
+      <!-- Botões de Ação -->
+      <div class="flex items-center justify-end gap-2 pt-2 border-t border-discord-border">
+        <button type="button" onclick="closeStreamSettingsModal()" class="px-4 py-2 rounded-xl bg-discord-hover text-white text-xs font-semibold hover:brightness-110 transition">Cancelar</button>
+        <button id="btn-apply-live" type="button" onclick="applyLiveStreamSettings()" class="hidden px-4 py-2 rounded-xl bg-discord-blurple hover:bg-discord-blurpleHover text-white text-xs font-bold transition shadow">
+          Aplicar ao Vivo
+        </button>
+        <button id="btn-start-stream" type="button" onclick="startScreenShareWithConfig()" class="px-5 py-2 rounded-xl bg-discord-green hover:brightness-110 text-white text-xs font-bold transition shadow">
+          Iniciar Transmissão
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: CRIAR CANAL -->
+  <div id="channel-modal" class="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm hidden items-center justify-center p-4" onclick="closeCreateChannelModal()">
+    <div class="bg-discord-sidebar border border-discord-border rounded-2xl w-full max-w-sm p-5 shadow-2xl space-y-4" onclick="event.stopPropagation()">
+      <h3 class="text-base font-bold text-white">Criar Canal de Voz</h3>
+      <input id="new-channel-name" type="text" maxlength="24" placeholder="Ex: Valorant 120 FPS" class="w-full px-3 py-2.5 rounded-xl bg-discord-darkest text-sm text-white placeholder-discord-muted border border-discord-border focus:border-discord-blurple focus:outline-none select-text">
+      <div class="flex justify-end gap-2">
+        <button onclick="closeCreateChannelModal()" class="px-3.5 py-2 rounded-xl bg-discord-hover text-xs font-semibold text-white">Cancelar</button>
+        <button onclick="confirmCreateChannel()" class="px-4 py-2 rounded-xl bg-discord-blurple hover:bg-discord-blurpleHover text-xs font-bold text-white">Criar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Container invisível para áudios remotos -->
+  <div id="remote-audios" class="hidden"></div>
+
+  <script>
+    // =========================================================================
+    // CONFIGURAÇÃO & ESTADO GLOBAL
+    // =========================================================================
+    const AVATAR_COLORS = ['#5865f2', '#23a559', '#da373c', '#f0b232', '#eb459e', '#00a8fc', '#9b59b6', '#e67e22'];
+    const ICE_SERVERS = [
+      { urls: 'stun:stun.l.google.com:19302' },
+      { urls: 'stun:stun1.l.google.com:19302' },
+      { urls: 'stun:stun2.l.google.com:19302' }
+    ];
+
+    let peer = null;
+    let myPeerId = null;
+    let currentRoom = null;
+    let isHost = false;
+
+    let myProfile = {
+      name: localStorage.getItem('vp_name') || 'Jogador-' + Math.floor(100 + Math.random() * 899),
+      color: localStorage.getItem('vp_color') || AVATAR_COLORS[0],
+      channel: 'Geral',
+      muted: false,
+      deafened: false,
+      sharing: false,
+      speaking: false
+    };
+
+    let channels = ['Geral', 'Transmissão Pro', 'Jogos 60 FPS'];
+
+    // Configuração do Motor de Transmissão Pro
+    let streamConfig = {
+      resolution: '1080', // '720' | '1080' | '1440' | 'native'
+      fps: '60',          // '15' | '30' | '60' | '120'
+      bitrate: '6',       // Mbps
+      codec: 'H264',      // 'auto' | 'H264' | 'VP9' | 'VP8' | 'AV1'
+      mode: 'motion',     // 'motion' | 'detail' | 'balanced'
+      audio: true
+    };
+
+    let localMicStream = null;
+    let localScreenStream = null;
+    let audioCtx = null;
+
+    // Conexões e Mapas P2P
+    const dataConns = new Map();     // peerId -> DataConnection
+    const voiceCalls = new Map();    // peerId -> MediaConnection (voz)
+    const screenCalls = new Map();   // peerId -> MediaConnection (tela enviada ou recebida)
+    const peerProfiles = new Map();  // peerId -> { name, color, channel, muted, deafened, sharing, speaking }
+    const remoteScreens = new Map(); // peerId ('me' ou remoteId) -> MediaStream
+    let activeScreenPeerId = null;
+
+    // Telemetria
+    let telemetryVisible = true;
+    let telemetryTimer = null;
+    let localFrameCount = 0;
+    let localMeasuredFps = 0;
+    let lastBytesTotal = 0;
+    let lastStatsTime = 0;
+
+    // =========================================================================
+    // INICIALIZAÇÃO DA INTERFACE
+    // =========================================================================
+    function initUI() {
+      const nameInput = document.getElementById('entry-name');
+      nameInput.value = myProfile.name;
+      updateEntryPreview();
+
+      nameInput.addEventListener('input', () => {
+        myProfile.name = nameInput.value.trim() || 'Você';
+        updateEntryPreview();
+      });
+
+      const picker = document.getElementById('color-picker');
+      picker.innerHTML = AVATAR_COLORS.map(c => `
+        <button type="button" onclick="pickColor('${c}')" class="w-7 h-7 rounded-full border-2 transition transform hover:scale-110 ${c === myProfile.color ? 'border-white scale-110' : 'border-transparent'}" style="background:${c}"></button>
+      `).join('');
+
+      document.getElementById('screen-volume').addEventListener('input', (e) => {
+        document.getElementById('screen-video').volume = parseFloat(e.target.value);
+      });
+
+      syncStreamConfigUI();
+
+      // Detecta ?sala=CODIGO na URL
+      const params = new URLSearchParams(window.location.search);
+      const roomParam = params.get('sala');
+      if (roomParam) {
+        document.getElementById('entry-room-code').value = sanitizeCode(roomParam);
+      }
+    }
+
+    function pickColor(color) {
+      myProfile.color = color;
+      localStorage.setItem('vp_color', color);
+      updateEntryPreview();
+      document.querySelectorAll('#color-picker button').forEach(b => {
+        b.classList.toggle('border-white', b.style.background === color || rgbToHex(b.style.background) === color);
+        b.classList.toggle('border-transparent', !(b.style.background === color || rgbToHex(b.style.background) === color));
+      });
+    }
+
+    function rgbToHex(rgb) {
+      const m = rgb.match(/\d+/g);
+      if (!m) return rgb;
+      return '#' + m.slice(0, 3).map(x => parseInt(x).toString(16).padStart(2, '0')).join('');
+    }
+
+    function updateEntryPreview() {
+      const el = document.getElementById('entry-avatar-preview');
+      el.textContent = getInitials(myProfile.name);
+      el.style.background = myProfile.color;
+    }
+
+    function getInitials(name) {
+      return (name || '?').trim().split(/\s+/).map(w => w[0]).join('').slice(0, 2).toUpperCase();
+    }
+
+    function sanitizeCode(str) {
+      return (str || '').toLowerCase().trim().replace(/[^a-z0-9_-]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
+    }
+
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const colors = {
+        info: 'bg-discord-blurple',
+        success: 'bg-discord-green',
+        error: 'bg-discord-red',
+        warn: 'bg-discord-yellow text-black'
+      };
+      const el = document.createElement('div');
+      el.className = `${colors[type] || colors.info} text-white px-4 py-2.5 rounded-xl shadow-xl text-xs font-bold pointer-events-auto transition-opacity duration-300`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, 3500);
+    }
+
+    // =========================================================================
+    // ENTRADA E CONEXÃO P2P (PEERJS)
+    // =========================================================================
+    function handleCreateNewRoom() {
+      saveUserPrefs();
+      const code = 'sala-' + Math.random().toString(36).slice(2, 6);
+      enterRoom(code, true);
+    }
+
+    function handleJoinExistingRoom() {
+      saveUserPrefs();
+      const code = sanitizeCode(document.getElementById('entry-room-code').value);
+      if (!code) {
+        showToast('Digite o código da sala para entrar.', 'warn');
+        return;
+      }
+      enterRoom(code, false);
+    }
+
+    function saveUserPrefs() {
+      const val = document.getElementById('entry-name').value.trim() || 'Usuário';
+      myProfile.name = val.slice(0, 20);
+      localStorage.setItem('vp_name', myProfile.name);
+      localStorage.setItem('vp_color', myProfile.color);
+    }
+
+    async function enterRoom(code, tryHost) {
+      currentRoom = sanitizeCode(code);
+      document.getElementById('entry-modal').classList.add('hidden');
+      document.getElementById('my-name-bottom').textContent = myProfile.name;
+      const av = document.getElementById('my-avatar-bottom');
+      av.textContent = getInitials(myProfile.name);
+      av.style.background = myProfile.color;
+
+      document.getElementById('sidebar-room-title').textContent = `Sala: ${currentRoom}`;
+      setConnStatus('Conectando...', 'bg-discord-yellow pulse-dot');
+
+      // Atualiza URL com ?sala=CODIGO sem recarregar
+      const newUrl = `${window.location.pathname}?sala=${currentRoom}`;
+      window.history.replaceState({}, '', newUrl);
+
+      await acquireMicrophone();
+      initPeer(tryHost ? `vp-room-${currentRoom}-host` : null, tryHost);
+    }
+
+    async function acquireMicrophone() {
+      try {
+        localMicStream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          video: false
+        });
+        setupSpeakingDetector(localMicStream, 'me');
+      } catch (err) {
+        localMicStream = null;
+        showToast('Microfone indisponível — você ainda pode ouvir e transmitir tela.', 'warn');
+      }
+    }
+
+    function initPeer(desiredId, attemptingHost) {
+      if (peer) { try { peer.destroy(); } catch (e) {} }
+      const peerOpts = { config: { iceServers: ICE_SERVERS } };
+      peer = desiredId ? new Peer(desiredId, peerOpts) : new Peer(peerOpts);
+
+      peer.on('open', (id) => {
+        myPeerId = id;
+        isHost = attemptingHost;
+        document.getElementById('voice-status-bar').classList.remove('hidden');
+        document.getElementById('sidebar-room-role').textContent = isHost ? 'Host da Sala' : 'Participante';
+
+        if (isHost) {
+          setConnStatus('Online (Host)', 'bg-discord-green');
+          addSystemMessage(`Sala "${currentRoom}" criada! Compartilhe o link de convite.`);
+        } else {
+          setConnStatus('Conectando ao Host...', 'bg-discord-yellow pulse-dot');
+          connectToPeer(`vp-room-${currentRoom}-host`, true);
+        }
+        renderAll();
+      });
+
+      peer.on('connection', (conn) => setupDataConnection(conn, false));
+
+      peer.on('call', (call) => {
+        const type = call.metadata?.type || 'voice';
+        if (type === 'screen') {
+          call.answer(); // Apenas recebe o vídeo/áudio da tela
+          setupIncomingScreenCall(call);
+        } else {
+          call.answer(localMicStream || undefined);
+          setupVoiceCall(call);
+        }
+      });
+
+      peer.on('error', (err) => {
+        console.error('PeerJS Error:', err);
+        if (err.type === 'unavailable-id' && attemptingHost) {
+          initPeer(null, false);
+        } else if (err.type === 'peer-unavailable' && !isHost) {
+          showToast('Host não encontrado. Assumindo como Host da sala...', 'info');
+          initPeer(`vp-room-${currentRoom}-host`, true);
+        } else {
+          showToast('Erro de conexão P2P: ' + (err.type || err.message), 'error');
+          setConnStatus('Erro P2P', 'bg-discord-red');
+        }
+      });
+    }
+
+    function connectToPeer(remoteId, isToHost) {
+      if (!remoteId || remoteId === myPeerId || dataConns.has(remoteId)) return;
+      const conn = peer.connect(remoteId, { reliable: true });
+      setupDataConnection(conn, isToHost);
+
+      if (localMicStream) {
+        const vc = peer.call(remoteId, localMicStream, { metadata: { type: 'voice' } });
+        if (vc) setupVoiceCall(vc);
+      }
+      if (localScreenStream) {
+        callPeerWithScreen(remoteId);
+      }
+    }
+
+    function setupDataConnection(conn, isToHost) {
+      conn.on('open', () => {
+        dataConns.set(conn.peer, conn);
+        if (isToHost) setConnStatus('Online', 'bg-discord-green');
+
+        // Envia meu perfil
+        conn.send({ type: 'profile', profile: myProfile });
+
+        // Host envia lista de peers e canais sincronizados
+        if (isHost) {
+          const otherPeers = Array.from(dataConns.keys()).filter(id => id !== conn.peer);
+          conn.send({ type: 'room-state', peers: otherPeers, channels });
+        }
+        // Se eu já estiver transmitindo tela, envio imediatamente para quem chegou
+        if (localScreenStream) {
+          callPeerWithScreen(conn.peer);
+        }
+      });
+
+      conn.on('data', (msg) => handleDataMessage(conn.peer, msg));
+      conn.on('close', () => handlePeerLeft(conn.peer));
+      conn.on('error', () => handlePeerLeft(conn.peer));
+    }
+
+    function handleDataMessage(senderId, msg) {
+      if (!msg || !msg.type) return;
+      switch (msg.type) {
+        case 'profile': {
+          const isNew = !peerProfiles.has(senderId);
+          peerProfiles.set(senderId, { ...msg.profile, speaking: false });
+          if (isNew) addSystemMessage(`${msg.profile.name} entrou na sala.`);
+          renderAll();
+          break;
+        }
+        case 'room-state': {
+          if (Array.isArray(msg.channels) && msg.channels.length) {
+            channels = msg.channels;
+          }
+          (msg.peers || []).forEach(id => connectToPeer(id, false));
+          renderAll();
+          break;
+        }
+        case 'channels-update': {
+          if (Array.isArray(msg.channels)) {
+            channels = msg.channels;
+            renderChannels();
+          }
+          break;
+        }
+        case 'chat': {
+          addChatMessage(msg.senderName, msg.senderColor, msg.text, false);
+          break;
+        }
+        case 'system': {
+          addSystemMessage(msg.text);
+          break;
+        }
+        case 'screen-stop': {
+          removeScreen(senderId);
+          break;
+        }
+      }
+    }
+
+    function broadcast(payload) {
+      dataConns.forEach(c => { if (c.open) c.send(payload); });
+    }
+
+    function setupVoiceCall(call) {
+      voiceCalls.set(call.peer, call);
+      call.on('stream', (stream) => {
+        let audio = document.getElementById(`audio-${call.peer}`);
+        if (!audio) {
+          audio = document.createElement('audio');
+          audio.id = `audio-${call.peer}`;
+          audio.autoplay = true;
+          document.getElementById('remote-audios').appendChild(audio);
+        }
+        audio.srcObject = stream;
+        updateAudioRouting();
+        setupSpeakingDetector(stream, call.peer);
+      });
+      call.on('close', () => {
+        const el = document.getElementById(`audio-${call.peer}`);
+        if (el) el.remove();
+        voiceCalls.delete(call.peer);
+      });
+    }
+
+    function handlePeerLeft(peerId) {
+      const p = peerProfiles.get(peerId);
+      if (p) addSystemMessage(`${p.name} saiu da sala.`);
+      dataConns.delete(peerId);
+      peerProfiles.delete(peerId);
+      voiceCalls.delete(peerId);
+      screenCalls.delete(peerId);
+      const audio = document.getElementById(`audio-${peerId}`);
+      if (audio) audio.remove();
+      removeScreen(peerId);
+      renderAll();
+    }
+
+    // =========================================================================
+    // DETECTOR DE VOZ EM TEMPO REAL (WEB AUDIO API)
+    // =========================================================================
+    function setupSpeakingDetector(stream, id) {
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const source = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        source.connect(analyser);
+        const data = new Uint8Array(analyser.frequencyBinCount);
+
+        function checkVolume() {
+          if (id === 'me' && !localMicStream) return;
+          if (id !== 'me' && !voiceCalls.has(id)) return;
+          analyser.getByteFrequencyData(data);
+          let sum = 0;
+          for (let i = 0; i < data.length; i++) sum += data[i];
+          const avg = sum / data.length;
+          const isSpeaking = avg > 18 && (id !== 'me' || !myProfile.muted);
+
+          if (id === 'me') {
+            if (myProfile.speaking !== isSpeaking) {
+              myProfile.speaking = isSpeaking;
+              document.getElementById('my-avatar-bottom').classList.toggle('speaking-ring', isSpeaking);
+              updateSpeakingRings();
+            }
+          } else {
+            const p = peerProfiles.get(id);
+            if (p && p.speaking !== isSpeaking) {
+              p.speaking = isSpeaking;
+              updateSpeakingRings();
+            }
+          }
+          requestAnimationFrame(checkVolume);
+        }
+        checkVolume();
+      } catch (e) {}
+    }
+
+    function updateSpeakingRings() {
+      document.querySelectorAll('[data-avatar-id]').forEach(el => {
+        const id = el.getAttribute('data-avatar-id');
+        const speaking = id === 'me' ? myProfile.speaking : (peerProfiles.get(id)?.speaking || false);
+        el.classList.toggle('speaking-ring', speaking);
+      });
+    }
+
+    // =========================================================================
+    // MOTOR DE TRANSMISSÃO PRO (WEBRTC + SDP + BITRATE + CODEC + LIVE APPLY)
+    // =========================================================================
+    function selectOpt(key, val) {
+      streamConfig[key] = val;
+      syncStreamConfigUI();
+    }
+
+    function syncStreamConfigUI() {
+      ['resolution', 'fps', 'bitrate'].forEach(key => {
+        document.querySelectorAll(`#opt-${key} .opt-btn`).forEach(btn => {
+          const active = btn.dataset.val === String(streamConfig[key]);
+          btn.classList.toggle('bg-discord-blurple', active);
+          btn.classList.toggle('border-discord-blurple', active);
+          btn.classList.toggle('text-white', active);
+          btn.classList.toggle('bg-discord-darkest', !active);
+        });
+      });
+      document.getElementById('bitrate-label').textContent = `${streamConfig.bitrate} Mbps`;
+      document.getElementById('opt-codec').value = streamConfig.codec;
+      document.getElementById('opt-mode').value = streamConfig.mode;
+      document.getElementById('opt-audio').checked = streamConfig.audio;
+    }
+
+    function openStreamSettingsModal() {
+      syncStreamConfigUI();
+      const isLive = !!localScreenStream;
+      document.getElementById('btn-apply-live').classList.toggle('hidden', !isLive);
+      document.getElementById('btn-start-stream').classList.toggle('hidden', isLive);
+      const m = document.getElementById('stream-modal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+    }
+
+    function closeStreamSettingsModal() {
+      const m = document.getElementById('stream-modal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    function handleScreenButtonClick() {
+      if (localScreenStream) {
+        stopScreenShare();
+      } else {
+        openStreamSettingsModal();
+      }
+    }
+
+    function readModalSelects() {
+      streamConfig.codec = document.getElementById('opt-codec').value;
+      streamConfig.mode = document.getElementById('opt-mode').value;
+      streamConfig.audio = document.getElementById('opt-audio').checked;
+    }
+
+    function buildVideoConstraints() {
+      const fps = parseInt(streamConfig.fps, 10) || 60;
+      const c = { frameRate: { ideal: fps, max: fps } };
+      if (streamConfig.resolution === '720') { c.width = { ideal: 1280 }; c.height = { ideal: 720 }; }
+      else if (streamConfig.resolution === '1080') { c.width = { ideal: 1920 }; c.height = { ideal: 1080 }; }
+      else if (streamConfig.resolution === '1440') { c.width = { ideal: 2560 }; c.height = { ideal: 1440 }; }
+      return c;
+    }
+
+    function applyContentHint(track) {
+      if (!track || !('contentHint' in track)) return;
+      if (streamConfig.mode === 'motion') track.contentHint = 'motion';
+      else if (streamConfig.mode === 'detail') track.contentHint = 'detail';
+      else track.contentHint = '';
+    }
+
+    function getDegradationPreference() {
+      if (streamConfig.mode === 'motion') return 'maintain-framerate';
+      if (streamConfig.mode === 'detail') return 'maintain-resolution';
+      return 'balanced';
+    }
+
+    // Otimização de SDP: reordena codec preferido e injeta bitrates Google WebRTC
+    function optimizeSDP(sdp) {
+      const maxKbps = Math.round(parseFloat(streamConfig.bitrate) * 1000);
+      const startKbps = Math.round(maxKbps * 0.7);
+      const minKbps = Math.max(500, Math.round(maxKbps * 0.3));
+      let lines = sdp.split('\r\n');
+
+      // 1. Reordenar codec preferido na linha m=video
+      if (streamConfig.codec !== 'auto') {
+        const target = streamConfig.codec.toUpperCase();
+        const pts = [];
+        lines.forEach(line => {
+          const m = line.match(/^a=rtpmap:(\d+)\s+([a-zA-Z0-9-]+)\//i);
+          if (m && m[2].toUpperCase() === target) pts.push(m[1]);
+        });
+        if (pts.length > 0) {
+          lines = lines.map(line => {
+            if (!line.startsWith('m=video ')) return line;
+            const parts = line.split(' ');
+            const header = parts.slice(0, 3);
+            const payloads = parts.slice(3);
+            const prioritized = [...pts.filter(p => payloads.includes(p)), ...payloads.filter(p => !pts.includes(p))];
+            return [...header, ...prioritized].join(' ');
+          });
+        }
+      }
+
+      // 2. Injetar parâmetros de bitrate nas linhas fmtp de vídeo
+      let inVideo = false;
+      lines = lines.map(line => {
+        if (line.startsWith('m=video')) inVideo = true;
+        else if (line.startsWith('m=')) inVideo = false;
+        if (inVideo && line.startsWith('a=fmtp:') && !line.includes('x-google-max-bitrate')) {
+          return `${line};x-google-min-bitrate=${minKbps};x-google-start-bitrate=${startKbps};x-google-max-bitrate=${maxKbps}`;
+        }
+        return line;
+      });
+
+      return lines.join('\r\n');
+    }
+
+    // Aplica parâmetros WebRTC reais no RTCRtpSender e Transceiver
+    async function applySenderParameters(pc) {
+      if (!pc) return;
+      const maxBitrate = Math.round(parseFloat(streamConfig.bitrate) * 1_000_000);
+      const maxFramerate = parseInt(streamConfig.fps, 10) || 60;
+      const degPref = getDegradationPreference();
+
+      // Preferência de codec no transceiver se suportado
+      if (streamConfig.codec !== 'auto' && RTCRtpReceiver.getCapabilities) {
+        try {
+          const caps = RTCRtpSender.getCapabilities('video');
+          if (caps && caps.codecs) {
+            const targetMime = `video/${streamConfig.codec.toLowerCase()}`;
+            const sorted = [
+              ...caps.codecs.filter(c => c.mimeType.toLowerCase() === targetMime),
+              ...caps.codecs.filter(c => c.mimeType.toLowerCase() !== targetMime)
+            ];
+            pc.getTransceivers().forEach(t => {
+              if (t.sender?.track?.kind === 'video' && t.setCodecPreferences) {
+                try { t.setCodecPreferences(sorted); } catch (e) {}
+              }
+            });
+          }
+        } catch (e) {}
+      }
+
+      for (const sender of pc.getSenders()) {
+        if (sender.track && sender.track.kind === 'video') {
+          try {
+            const params = sender.getParameters();
+            if (!params.encodings || !params.encodings.length) params.encodings = [{}];
+            params.encodings[0].maxBitrate = maxBitrate;
+            params.encodings[0].maxFramerate = maxFramerate;
+            params.degradationPreference = degPref;
+            await sender.setParameters(params);
+          } catch (e) {
+            console.warn('setParameters aviso:', e);
+          }
+        }
+      }
+    }
+
+    async function startScreenShareWithConfig() {
+      readModalSelects();
+      closeStreamSettingsModal();
+
+      try {
+        const audioConstraint = streamConfig.audio
+          ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+          : false;
+
+        localScreenStream = await navigator.mediaDevices.getDisplayMedia({
+          video: buildVideoConstraints(),
+          audio: audioConstraint
+        });
+
+        const videoTrack = localScreenStream.getVideoTracks()[0];
+        applyContentHint(videoTrack);
+        videoTrack.addEventListener('ended', stopScreenShare);
+
+        // Envia para todos os peers conectados
+        dataConns.forEach((_, peerId) => callPeerWithScreen(peerId));
+
+        // Preview local imediato
+        remoteScreens.set('me', localScreenStream);
+        activeScreenPeerId = 'me';
+        myProfile.sharing = true;
+        broadcast({ type: 'profile', profile: myProfile });
+        broadcast({ type: 'system', text: `${myProfile.name} iniciou transmissão (${streamConfig.resolution === 'native' ? 'Nativa' : streamConfig.resolution + 'p'} @ ${streamConfig.fps} FPS).` });
+
+        updateScreenButtonUI(true);
+        updateScreenStage();
+        renderAll();
+        showToast(`Transmitindo em ${streamConfig.resolution === 'native' ? 'Nativa' : streamConfig.resolution + 'p'} @ ${streamConfig.fps} FPS!`, 'success');
+      } catch (err) {
+        if (err.name !== 'NotAllowedError') {
+          showToast('Não foi possível iniciar a captura de tela.', 'error');
+        }
+      }
+    }
+
+    async function applyLiveStreamSettings() {
+      readModalSelects();
+      closeStreamSettingsModal();
+      if (!localScreenStream) return;
+
+      const videoTrack = localScreenStream.getVideoTracks()[0];
+      if (videoTrack) {
+        try {
+          await videoTrack.applyConstraints(buildVideoConstraints());
+        } catch (e) {
+          console.warn('applyConstraints aviso:', e);
+        }
+        applyContentHint(videoTrack);
+      }
+
+      // Reaplica parâmetros em todas as chamadas de tela ativas
+      screenCalls.forEach(call => {
+        if (call.peerConnection) applySenderParameters(call.peerConnection);
+      });
+
+      const desc = `${streamConfig.resolution === 'native' ? 'Nativa' : streamConfig.resolution + 'p'} @ ${streamConfig.fps} FPS (${streamConfig.bitrate} Mbps)`;
+      addSystemMessage(`Qualidade atualizada ao vivo: ${desc}`);
+      broadcast({ type: 'system', text: `${myProfile.name} ajustou a transmissão para ${desc}.` });
+      showToast('Qualidade aplicada ao vivo!', 'success');
+    }
+
+    function callPeerWithScreen(peerId) {
+      if (!localScreenStream || !peer) return;
+      const call = peer.call(peerId, localScreenStream, {
+        metadata: { type: 'screen' },
+        sdpTransform: optimizeSDP
+      });
+      if (call) {
+        screenCalls.set(peerId, call);
+        setTimeout(() => {
+          if (call.peerConnection) applySenderParameters(call.peerConnection);
+        }, 400);
+      }
+    }
+
+    function setupIncomingScreenCall(call) {
+      screenCalls.set(call.peer, call);
+      call.on('stream', (stream) => {
+        remoteScreens.set(call.peer, stream);
+        activeScreenPeerId = call.peer;
+        updateScreenStage();
+        renderAll();
+      });
+      call.on('close', () => removeScreen(call.peer));
+    }
+
+    function stopScreenShare() {
+      if (localScreenStream) {
+        localScreenStream.getTracks().forEach(t => t.stop());
+        localScreenStream = null;
+      }
+      screenCalls.forEach((c, id) => {
+        if (remoteScreens.has(id)) return; // não fecha telas recebidas de outros
+        try { c.close(); } catch (e) {}
+        screenCalls.delete(id);
+      });
+      remoteScreens.delete('me');
+      myProfile.sharing = false;
+      broadcast({ type: 'screen-stop' });
+      broadcast({ type: 'profile', profile: myProfile });
+
+      updateScreenButtonUI(false);
+      updateScreenStage();
+      renderAll();
+    }
+
+    function removeScreen(peerId) {
+      remoteScreens.delete(peerId);
+      if (activeScreenPeerId === peerId) activeScreenPeerId = null;
+      updateScreenStage();
+    }
+
+    function updateScreenButtonUI(isLive) {
+      const btn = document.getElementById('btn-screen');
+      btn.classList.toggle('bg-discord-green', !isLive);
+      btn.classList.toggle('bg-discord-red', isLive);
+      document.getElementById('label-screen').textContent = isLive ? 'Parar Transmissão' : 'Transmitir Tela';
+    }
+
+    // =========================================================================
+    // PALCO DE VÍDEO & TELEMETRIA EM TEMPO REAL (HUD)
+    // =========================================================================
+    function updateScreenStage() {
+      const stage = document.getElementById('screen-stage');
+      const liveBadge = document.getElementById('header-live-badge');
+      const video = document.getElementById('screen-video');
+      const label = document.getElementById('sharer-label');
+      const switcher = document.getElementById('screen-switcher');
+
+      if (remoteScreens.size === 0) {
+        stage.classList.add('hidden');
+        liveBadge.classList.add('hidden');
+        video.srcObject = null;
+        stopTelemetryLoop();
+        return;
+      }
+
+      if (!activeScreenPeerId || !remoteScreens.has(activeScreenPeerId)) {
+        activeScreenPeerId = remoteScreens.keys().next().value;
+      }
+
+      stage.classList.remove('hidden');
+      liveBadge.classList.remove('hidden');
+
+      const stream = remoteScreens.get(activeScreenPeerId);
+      if (video.srcObject !== stream) {
+        video.srcObject = stream;
+        startLocalFrameCounter(video);
+      }
+      video.muted = activeScreenPeerId === 'me';
+
+      const sharerName = activeScreenPeerId === 'me'
+        ? `${myProfile.name} (Pré-visualização)`
+        : (peerProfiles.get(activeScreenPeerId)?.name || 'Participante');
+      label.textContent = `${sharerName} — AO VIVO`;
+
+      // Botões para alternar entre múltiplas telas
+      if (remoteScreens.size > 1) {
+        switcher.innerHTML = Array.from(remoteScreens.keys()).map(id => {
+          const n = id === 'me' ? 'Sua Tela' : (peerProfiles.get(id)?.name || 'Tela');
+          const active = id === activeScreenPeerId;
+          return `<button onclick="switchActiveScreen('${id}')" class="px-2.5 py-1 rounded-lg text-[11px] font-bold ${active ? 'bg-discord-blurple text-white' : 'bg-black/70 text-discord-muted hover:text-white'} transition">${escapeHtml(n)}</button>`;
+        }).join('');
+      } else {
+        switcher.innerHTML = '';
+      }
+
+      startTelemetryLoop();
+    }
+
+    function switchActiveScreen(id) {
+      if (remoteScreens.has(id)) {
+        activeScreenPeerId = id;
+        updateScreenStage();
+      }
+    }
+
+    function toggleTelemetryHud() {
+      telemetryVisible = !telemetryVisible;
+      document.getElementById('telemetry-hud').classList.toggle('hidden', !telemetryVisible);
+      document.getElementById('btn-toggle-stats').classList.toggle('opacity-50', !telemetryVisible);
+    }
+
+    function startLocalFrameCounter(video) {
+      localFrameCount = 0;
+      if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+        const onFrame = () => {
+          localFrameCount++;
+          if (video.srcObject) video.requestVideoFrameCallback(onFrame);
+        };
+        video.requestVideoFrameCallback(onFrame);
+      }
+    }
+
+    function startTelemetryLoop() {
+      if (telemetryTimer) return;
+      lastBytesTotal = 0;
+      lastStatsTime = performance.now();
+
+      telemetryTimer = setInterval(async () => {
+        const video = document.getElementById('screen-video');
+        if (!video.srcObject) return;
+
+        const now = performance.now();
+        const elapsedSec = Math.max(0.2, (now - lastStatsTime) / 1000);
+        localMeasuredFps = Math.round(localFrameCount / elapsedSec);
+        localFrameCount = 0;
+        lastStatsTime = now;
+
+        const resStr = video.videoWidth ? `${video.videoWidth}×${video.videoHeight}` : '--';
+        let fpsVal = localMeasuredFps;
+        let bitrateStr = `${streamConfig.bitrate} Mbps (alvo)`;
+        let codecStr = streamConfig.codec === 'auto' ? 'AUTO' : streamConfig.codec;
+        let rttStr = activeScreenPeerId === 'me' && screenCalls.size === 0 ? 'Local' : '--';
+
+        // Tenta pegar track.getSettings().frameRate como fallback
+        const vTrack = video.srcObject.getVideoTracks()[0];
+        if (!fpsVal && vTrack) {
+          fpsVal = Math.round(vTrack.getSettings().frameRate || 0);
+        }
+
+        // Busca estatísticas reais WebRTC via getStats()
+        let targetCall = null;
+        if (activeScreenPeerId === 'me') {
+          targetCall = screenCalls.values().next().value;
+        } else {
+          targetCall = screenCalls.get(activeScreenPeerId);
+        }
+
+        if (targetCall && targetCall.peerConnection) {
+          try {
+            const stats = await targetCall.peerConnection.getStats();
+            const codecs = new Map();
+            let bytes = 0;
+
+            stats.forEach(report => {
+              if (report.type === 'codec') codecs.set(report.id, report.mimeType);
+              if ((report.type === 'outbound-rtp' || report.type === 'inbound-rtp') && report.kind === 'video') {
+                if (report.framesPerSecond) fpsVal = Math.round(report.framesPerSecond);
+                bytes = report.bytesSent || report.bytesReceived || 0;
+                if (report.codecId && codecs.has(report.codecId)) {
+                  codecStr = codecs.get(report.codecId).replace('video/', '').toUpperCase();
+                }
+              }
+              if (report.type === 'candidate-pair' && report.state === 'succeeded' && report.currentRoundTripTime != null) {
+                rttStr = `${Math.round(report.currentRoundTripTime * 1000)} ms`;
+              }
+            });
+
+            if (bytes > 0 && lastBytesTotal > 0 && bytes >= lastBytesTotal) {
+              const mbps = ((bytes - lastBytesTotal) * 8) / (elapsedSec * 1_000_000);
+              bitrateStr = `${mbps.toFixed(2)} Mbps`;
+            }
+            lastBytesTotal = bytes;
+          } catch (e) {}
+        }
+
+        document.getElementById('stat-fps').textContent = fpsVal ? `${fpsVal} fps` : '--';
+        document.getElementById('stat-res').textContent = resStr;
+        document.getElementById('stat-bitrate').textContent = bitrateStr;
+        document.getElementById('stat-codec').textContent = codecStr;
+        document.getElementById('stat-rtt').textContent = rttStr;
+      }, 1000);
+    }
+
+    function stopTelemetryLoop() {
+      if (telemetryTimer) {
+        clearInterval(telemetryTimer);
+        telemetryTimer = null;
+      }
+    }
+
+    function toggleFullscreen() {
+      const wrap = document.getElementById('video-wrapper');
+      if (!document.fullscreenElement) wrap.requestFullscreen().catch(() => {});
+      else document.exitFullscreen().catch(() => {});
+    }
+
+    async function togglePiP() {
+      const video = document.getElementById('screen-video');
+      try {
+        if (document.pictureInPictureElement) await document.exitPictureInPicture();
+        else if (video.srcObject) await video.requestPictureInPicture();
+      } catch (e) {}
+    }
+
+    // =========================================================================
+    // CANAIS, CONTROLES DE VOZ & RENDERIZAÇÃO
+    // =========================================================================
+    function openCreateChannelModal() {
+      const m = document.getElementById('channel-modal');
+      m.classList.remove('hidden');
+      m.classList.add('flex');
+      document.getElementById('new-channel-name').focus();
+    }
+
+    function closeCreateChannelModal() {
+      const m = document.getElementById('channel-modal');
+      m.classList.add('hidden');
+      m.classList.remove('flex');
+    }
+
+    function confirmCreateChannel() {
+      const input = document.getElementById('new-channel-name');
+      const name = input.value.trim();
+      if (!name) return;
+      if (!channels.includes(name)) {
+        channels.push(name);
+        broadcast({ type: 'channels-update', channels });
+        addSystemMessage(`Canal "${name}" criado.`);
+      }
+      input.value = '';
+      closeCreateChannelModal();
+      switchChannel(name);
+    }
+
+    function switchChannel(name) {
+      myProfile.channel = name;
+      document.getElementById('header-channel-name').textContent = name;
+      document.getElementById('active-channel-sub').textContent = name;
+      broadcast({ type: 'profile', profile: myProfile });
+      updateAudioRouting();
+      renderAll();
+      toggleLeftSidebar(false);
+    }
+
+    function updateAudioRouting() {
+      peerProfiles.forEach((p, id) => {
+        const audio = document.getElementById(`audio-${id}`);
+        if (audio) {
+          audio.muted = myProfile.deafened || (p.channel !== myProfile.channel);
+        }
+      });
+    }
+
+    function toggleMute() {
+      myProfile.muted = !myProfile.muted;
+      if (localMicStream) {
+        localMicStream.getAudioTracks().forEach(t => t.enabled = !myProfile.muted);
+      }
+      document.getElementById('icon-mic-on').classList.toggle('hidden', myProfile.muted);
+      document.getElementById('icon-mic-off').classList.toggle('hidden', !myProfile.muted);
+      broadcast({ type: 'profile', profile: myProfile });
+      renderAll();
+    }
+
+    function toggleDeafen() {
+      myProfile.deafened = !myProfile.deafened;
+      document.getElementById('btn-deafen').classList.toggle('text-discord-red', myProfile.deafened);
+      updateAudioRouting();
+      broadcast({ type: 'profile', profile: myProfile });
+      renderAll();
+    }
+
+    function renderAll() {
+      renderChannels();
+      renderParticipantsGrid();
+      document.getElementById('online-count-badge').textContent = `${peerProfiles.size + 1} online`;
+    }
+
+    function getAllUsers() {
+      const arr = [{ id: 'me', ...myProfile }];
+      peerProfiles.forEach((p, id) => arr.push({ id, ...p }));
+      return arr;
+    }
+
+    function renderChannels() {
+      const container = document.getElementById('channels-list');
+      const users = getAllUsers();
+
+      container.innerHTML = channels.map(ch => {
+        const isCurrent = ch === myProfile.channel;
+        const members = users.filter(u => u.channel === ch);
+        return `
+          <div class="space-y-1">
+            <button onclick="switchChannel('${escapeAttr(ch)}')" class="w-full px-2 py-1.5 rounded-lg flex items-center gap-2 text-xs font-semibold transition ${isCurrent ? 'bg-discord-hover text-white' : 'text-discord-muted hover:bg-discord-hover/50 hover:text-discord-text'}">
+              <svg class="w-4 h-4 shrink-0 ${isCurrent ? 'text-discord-green' : 'text-discord-muted'}" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.9a9 9 0 010 12.728M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z"/></svg>
+              <span class="truncate">${escapeHtml(ch)}</span>
+            </button>
+            ${members.length ? `
+              <div class="pl-5 space-y-1">
+                ${members.map(u => `
+                  <div class="flex items-center justify-between px-1.5 py-1 rounded-lg hover:bg-discord-hover/40">
+                    <div class="flex items-center gap-2 min-w-0">
+                      <div data-avatar-id="${u.id}" class="w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0 transition-shadow ${u.speaking ? 'speaking-ring' : ''}" style="background:${u.color}">${getInitials(u.name)}</div>
+                      <span class="text-xs text-discord-text truncate">${escapeHtml(u.name)}</span>
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                      ${u.sharing ? '<span class="px-1.5 py-0.5 rounded bg-discord-red text-[9px] font-extrabold text-white">AO VIVO</span>' : ''}
+                      ${u.muted ? '<span class="text-[11px] text-discord-red" title="Mutado">🔇</span>' : ''}
+                      ${u.deafened ? '<span class="text-[11px] text-discord-red" title="Ensurdecido">🔕</span>' : ''}
+                    </div>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderParticipantsGrid() {
+      const grid = document.getElementById('participants-grid');
+      const members = getAllUsers().filter(u => u.channel === myProfile.channel);
+
+      grid.innerHTML = members.map(u => `
+        <div class="bg-discord-sidebar border border-discord-border rounded-2xl p-4 flex flex-col items-center gap-2 relative shadow">
+          ${u.sharing ? '<span class="absolute top-2.5 right-2.5 px-2 py-0.5 rounded bg-discord-red text-[9px] font-extrabold text-white uppercase">AO VIVO</span>' : ''}
+          <div data-avatar-id="${u.id}" class="w-14 h-14 rounded-full flex items-center justify-center text-white font-bold text-lg shadow transition-shadow ${u.speaking ? 'speaking-ring' : ''}" style="background:${u.color}">${getInitials(u.name)}</div>
+          <span class="text-xs font-bold text-white truncate max-w-full">${escapeHtml(u.name)}${u.id === 'me' ? ' (Você)' : ''}</span>
+          <span class="text-[10px] ${u.muted ? 'text-discord-red' : 'text-discord-green'}">${u.muted ? 'Microfone mutado' : 'No canal'}</span>
+        </div>
+      `).join('');
+    }
+
+    // =========================================================================
+    // CHAT DE TEXTO
+    // =========================================================================
+    function sendChatMessage(e) {
+      e.preventDefault();
+      const input = document.getElementById('chat-input');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      addChatMessage(myProfile.name, myProfile.color, text, true);
+      broadcast({ type: 'chat', senderName: myProfile.name, senderColor: myProfile.color, text });
+    }
+
+    function addChatMessage(sender, color, text, isMe) {
+      const box = document.getElementById('chat-messages');
+      const time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+      const el = document.createElement('div');
+      el.className = 'flex items-start gap-2.5';
+      el.innerHTML = `
+        <div class="w-7 h-7 rounded-full flex items-center justify-center text-[10px] font-bold text-white shrink-0 mt-0.5" style="background:${color || '#5865f2'}">${getInitials(sender)}</div>
+        <div class="min-w-0 flex-1">
+          <div class="flex items-baseline gap-2">
+            <span class="text-xs font-bold ${isMe ? 'text-discord-blurple' : 'text-white'} truncate">${escapeHtml(sender)}</span>
+            <span class="text-[10px] text-discord-muted">${time}</span>
+          </div>
+          <p class="text-xs text-discord-text break-words leading-relaxed">${escapeHtml(text)}</p>
+        </div>
+      `;
+      box.appendChild(el);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function addSystemMessage(text) {
+      const box = document.getElementById('chat-messages');
+      const el = document.createElement('p');
+      el.className = 'text-[11px] text-discord-muted text-center italic py-1';
+      el.textContent = text;
+      box.appendChild(el);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    // =========================================================================
+    // UTILITÁRIOS GERAIS (CONVITE, DOWNLOAD, SAIR, SIDEBARS)
+    // =========================================================================
+    function setConnStatus(label, dotClass) {
+      document.getElementById('conn-label').textContent = label;
+      document.getElementById('conn-dot').className = `w-2 h-2 rounded-full ${dotClass}`;
+    }
+
+    function toggleLeftSidebar(show) {
+      document.getElementById('left-sidebar').classList.toggle('-translate-x-full', !show);
+      document.getElementById('mobile-overlay').classList.toggle('hidden', !show);
+    }
+
+    function toggleChatPanel() {
+      const sb = document.getElementById('chat-sidebar');
+      sb.classList.toggle('hidden');
+      sb.classList.toggle('flex');
+    }
+
+    function copyInviteLink() {
+      if (!currentRoom) return;
+      const url = `${window.location.origin}${window.location.pathname}?sala=${currentRoom}`;
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('Link de convite copiado!', 'success');
+      } catch (e) {
+        showToast('Copie o link na barra do navegador.', 'info');
+      }
+      document.body.removeChild(ta);
+    }
+
+    function downloadSourceHtml() {
+      const html = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'index.html';
+      a.click();
+      URL.revokeObjectURL(a.href);
+      showToast('Arquivo index.html baixado!', 'success');
+    }
+
+    function leaveRoom() {
+      stopScreenShare();
+      if (localMicStream) {
+        localMicStream.getTracks().forEach(t => t.stop());
+        localMicStream = null;
+      }
+      dataConns.forEach(c => { try { c.close(); } catch (e) {} });
+      voiceCalls.forEach(c => { try { c.close(); } catch (e) {} });
+      screenCalls.forEach(c => { try { c.close(); } catch (e) {} });
+      dataConns.clear();
+      voiceCalls.clear();
+      screenCalls.clear();
+      peerProfiles.clear();
+      remoteScreens.clear();
+      document.getElementById('remote-audios').innerHTML = '';
+      if (peer) { try { peer.destroy(); } catch (e) {} peer = null; }
+      currentRoom = null;
+      document.getElementById('voice-status-bar').classList.add('hidden');
+      document.getElementById('entry-modal').classList.remove('hidden');
+      setConnStatus('Offline', 'bg-discord-muted');
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+    }
+    function escapeAttr(s) {
+      return String(s).replace(/'/g, "\\'");
+    }
+
+    initUI();
+  </script>
+</body>
+</html>
